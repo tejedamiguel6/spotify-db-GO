@@ -14,6 +14,18 @@ import (
 	"time"
 )
 
+// spotifyHTTP is the client for Spotify calls that a visitor's request can
+// end up waiting on (the token exchange and currently-playing). Unlike
+// http.DefaultClient it has a timeout: the now-playing cache holds a lock
+// while it asks Spotify, so a call that never returned would leave every
+// later request stuck behind it.
+var spotifyHTTP = &http.Client{Timeout: 10 * time.Second}
+
+// ErrSpotifyUnauthorized means Spotify rejected the access token (HTTP 401).
+// Callers that keep a token in memory use it to know they must throw that
+// token away and exchange the refresh token again.
+var ErrSpotifyUnauthorized = errors.New("spotify: access token rejected (401)")
+
 // refreshes access_token; may return a new refresh_token
 func RefreshAccessToken(refreshToken string) (accessToken string, newRefreshTok *string, err error) {
 	data := url.Values{}
@@ -27,7 +39,7 @@ func RefreshAccessToken(refreshToken string) (accessToken string, newRefreshTok 
 	req.Header.Set("Authorization", "Basic "+basic)
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	res, err := http.DefaultClient.Do(req)
+	res, err := spotifyHTTP.Do(req)
 	if err != nil {
 		return
 	}
@@ -289,19 +301,23 @@ func GetUserSavedTracksPage(accessToken string, offset, limit int) (*UserSavedTr
 	return &page, nil
 }
 
-// function to get currently listening
+// GetCurrentlyListening asks Spotify what is playing right now.
+//
+// It returns (nil, nil) when nothing is playing (Spotify answers 204), and an
+// error for everything else that isn't a 200, so callers can tell "nothing
+// playing" apart from "Spotify could not be reached".
 func GetCurrentlyListening(accessToken string) (*CurrentlyPlaying, error) {
 	req, _ := http.NewRequest("GET",
 		"https://api.spotify.com/v1/me/player/currently-playing", nil)
 
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 
-	res, err := http.DefaultClient.Do(req)
-
+	res, err := spotifyHTTP.Do(req)
 	if err != nil {
-		fmt.Printf("Error getting currently listening to")
+		// No response at all (network error or timeout). res is nil here, so
+		// return before touching res.Body.
+		return nil, fmt.Errorf("spotify currently-playing: %w", err)
 	}
-
 	defer res.Body.Close()
 
 	// 204 means nothing is playing right now — not an error
@@ -309,8 +325,12 @@ func GetCurrentlyListening(accessToken string) (*CurrentlyPlaying, error) {
 		return nil, nil
 	}
 
+	if res.StatusCode == http.StatusUnauthorized {
+		return nil, ErrSpotifyUnauthorized
+	}
+
 	if res.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to get currently listening to tracks")
+		return nil, fmt.Errorf("spotify currently-playing: %s", res.Status)
 	}
 
 	var currentlyPlaying CurrentlyPlaying
@@ -319,5 +339,4 @@ func GetCurrentlyListening(accessToken string) (*CurrentlyPlaying, error) {
 	}
 
 	return &currentlyPlaying, nil
-
 }
