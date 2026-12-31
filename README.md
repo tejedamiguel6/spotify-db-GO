@@ -176,9 +176,30 @@ Returns your curated collection of favorite tracks.
 
 #### Get Recently Played History
 ```http
-GET /recently-played-tracks
+GET /recently-played-tracks?limit=50&offset=0
 ```
-Returns complete history of recently played tracks.
+Returns the listening history, newest first, one page at a time:
+`{"tracks": [...], "count": 50, "total": 9553, "limit": 50, "offset": 0, "message": "..."}`.
+
+- `limit`: rows per request. Default 50, maximum 200 (larger values are lowered to 200).
+- `offset`: rows to skip. To read older plays, add `limit` to `offset` until `offset` reaches `total`.
+- `count` is the number of rows in this response; `total` is the number of rows in the table.
+
+#### Get Liked Tracks
+```http
+GET /recently-liked?limit=50&offset=0
+```
+Same paging as above, with the list under `data`.
+
+Both answers are cached in memory for 60 seconds and sent gzip-compressed to clients that accept it.
+
+#### Get Genres of Liked Tracks
+```http
+GET /genres?limit=200
+```
+Returns the distinct genres across all liked tracks, most recently liked first:
+`{"data": ["darkwave", "post-punk", ...], "count": 200, "total": 431, "limit": 200, "message": "..."}`.
+Default `limit` is 200, maximum 1000. Cached for 5 minutes.
 
 #### Get Current Playing Track
 ```http

@@ -12,6 +12,8 @@ require (
 
 require github.com/tejedamiguel6/song-analyzer-golang v0.0.0-20260707192702-2d4f1a65ad98
 
+require github.com/gin-contrib/gzip v1.2.3
+
 require (
 	github.com/bytedance/sonic v1.13.2 // indirect
 	github.com/bytedance/sonic/loader v0.2.4 // indirect

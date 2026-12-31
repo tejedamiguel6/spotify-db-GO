@@ -196,8 +196,18 @@ func (t Track) UpdateTrackDB(pool *pgxpool.Pool) error {
 
 }
 
-// function that gets most recent plays from db
-func GetAllRecentPlayedHistory(pool *pgxpool.Pool) ([]RecentlyPlayedTrack, error) {
+// GetRecentPlayedHistory returns one page of the listening history, newest
+// first, plus the total number of rows in the table.
+//
+// It used to return the whole table (9500+ rows, about 3 MB of JSON) on
+// every call. See CollectRecentlyLiked for why LIMIT/OFFSET and the
+// "id DESC" tie-breaker are there.
+func GetRecentPlayedHistory(ctx context.Context, pool *pgxpool.Pool, limit, offset int) ([]RecentlyPlayedTrack, int, error) {
+	var total int
+	if err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM recently_played").Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count recently_played: %w", err)
+	}
+
 	query := `
 		SELECT
 			id,
@@ -211,17 +221,18 @@ func GetAllRecentPlayedHistory(pool *pgxpool.Pool) ([]RecentlyPlayedTrack, error
 			COALESCE(genre, '') AS genre,
 			COALESCE(duration_ms, 0) AS duration_ms
 		FROM recently_played
-		ORDER BY played_at DESC
+		ORDER BY played_at DESC, id DESC
+		LIMIT $1 OFFSET $2
 	`
 
-	rows, err := pool.Query(context.Background(), query)
+	rows, err := pool.Query(ctx, query, limit, offset)
 	if err != nil {
-		fmt.Println("Failed to query recently_played:", err)
-		return nil, err
+		return nil, 0, fmt.Errorf("query recently_played: %w", err)
 	}
 	defer rows.Close()
 
-	var results []RecentlyPlayedTrack
+	// An empty page becomes [] in the JSON, not null.
+	results := make([]RecentlyPlayedTrack, 0, limit)
 
 	for rows.Next() {
 		var rpt RecentlyPlayedTrack
@@ -244,7 +255,9 @@ func GetAllRecentPlayedHistory(pool *pgxpool.Pool) ([]RecentlyPlayedTrack, error
 		}
 		results = append(results, rpt)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("read recently_played rows: %w", err)
+	}
 
-	return results, nil
-
+	return results, total, nil
 }
