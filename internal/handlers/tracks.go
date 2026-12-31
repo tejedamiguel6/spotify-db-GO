@@ -364,36 +364,7 @@ func RecentlyPlayedTracks(context *gin.Context) {
 
 }
 
-// this is the now listeing to endpoint call
-func NowListeningToTrack(context *gin.Context) {
-	refreshTok, err := repository.GetRefreshToken()
-	if err != nil || refreshTok == "" {
-		fmt.Println("NowListeningToTrack: no refresh token stored yet")
-
-	}
-
-	// Exchange for access token
-	accessTok, newRefresh, err := services.RefreshAccessToken(refreshTok)
-
-	if err != nil {
-		fmt.Print("error retrieving currently RefreshAccessToken ")
-	}
-
-	if newRefresh != nil && *newRefresh != refreshTok {
-		_ = repository.SaveOrUpdateRefreshToken(*newRefresh)
-	}
-
-	listeingTrack, err := services.GetCurrentlyListening(accessTok)
-	if err != nil {
-		fmt.Printf("error getting currently listening to: %v\n", err)
-	}
-
-	context.JSON(http.StatusOK, gin.H{
-		"data":    listeingTrack,
-		"message": "success",
-	})
-
-}
+// NowListeningToTrack (GET /now-listening-to) lives in nowlistening.go.
 
 // function to get all of the recentlyLIked tracks endpoint
 

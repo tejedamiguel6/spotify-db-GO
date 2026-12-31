@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -71,6 +72,32 @@ func getCachedAccessToken() (string, error) {
 	return accessTok, nil
 }
 
+// invalidateCachedAccessToken forgets the access token, so the next call to
+// getCachedAccessToken exchanges the refresh token for a new one.
+func invalidateCachedAccessToken() {
+	npToken.mu.Lock()
+	npToken.token = ""
+	npToken.mu.Unlock()
+}
+
+// fetchCurrentlyPlaying makes ONE Spotify currently-playing call using the
+// cached access token. It returns (nil, nil) when nothing is playing.
+//
+// If Spotify rejects the token (401) the cached copy is dropped, so the next
+// call starts with a fresh one instead of failing until the 50 minutes are up.
+func fetchCurrentlyPlaying() (*services.CurrentlyPlaying, error) {
+	accessTok, err := getCachedAccessToken()
+	if err != nil {
+		return nil, fmt.Errorf("spotify access token: %w", err)
+	}
+
+	current, err := services.GetCurrentlyListening(accessTok)
+	if errors.Is(err, services.ErrSpotifyUnauthorized) {
+		invalidateCachedAccessToken()
+	}
+	return current, err
+}
+
 /* ---------- SSE hub ---------- */
 
 var sseHub = struct {
@@ -124,12 +151,7 @@ func StartNowPlayingPoller() {
 }
 
 func pollNowPlaying() {
-	accessTok, err := getCachedAccessToken()
-	if err != nil {
-		return
-	}
-
-	current, err := services.GetCurrentlyListening(accessTok)
+	current, err := fetchCurrentlyPlaying()
 	if err != nil {
 		fmt.Printf("now-playing poller: %v\n", err)
 		return
