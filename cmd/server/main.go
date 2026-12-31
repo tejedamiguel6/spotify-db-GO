@@ -114,6 +114,8 @@ func main() {
 
 	// need endpiint for genre
 	router.GET("/genre/:genre", handlers.GetUserGenre)
+	// the list of distinct genres across all liked tracks (genres.go)
+	router.GET("/genres", handlers.LikedGenres)
 
 	// router.POST("/mostPlayedTracks", handlers.CreateTrack)
 	router.PATCH("/mostPlayedTracks/track/:spotify_song_id", handlers.UpdateTrack)

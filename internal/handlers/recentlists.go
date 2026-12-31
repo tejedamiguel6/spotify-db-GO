@@ -138,13 +138,13 @@ func listFailed(c *gin.Context, endpoint, message string, err error) {
 
 // allowBrowserCache lets a browser reuse the answer for as long as the
 // server would have served the same one anyway.
-func allowBrowserCache(c *gin.Context) {
+func allowBrowserCache(c *gin.Context, ttl time.Duration) {
 	// The CORS middleware answers with a different Access-Control-Allow-Origin
 	// depending on who asks, so a cache must not hand one origin's copy to
 	// another. Add (not Set): the gzip middleware has already put
 	// "Accept-Encoding" in Vary, and Set would erase it.
 	c.Writer.Header().Add("Vary", "Origin")
-	c.Header("Cache-Control", fmt.Sprintf("public, max-age=%d", int(recentListTTL.Seconds())))
+	c.Header("Cache-Control", fmt.Sprintf("public, max-age=%d", int(ttl.Seconds())))
 }
 
 // RecentlyLiked answers GET /recently-liked?limit=50&offset=0 with the liked
@@ -167,7 +167,7 @@ func RecentlyLiked(c *gin.Context) {
 		return
 	}
 
-	allowBrowserCache(c)
+	allowBrowserCache(c, recentListTTL)
 	c.JSON(http.StatusOK, gin.H{
 		"data":    page.rows,
 		"count":   len(page.rows),
@@ -193,7 +193,7 @@ func RecentlyPlayedTracks(c *gin.Context) {
 		return
 	}
 
-	allowBrowserCache(c)
+	allowBrowserCache(c, recentListTTL)
 	c.JSON(http.StatusOK, gin.H{
 		"tracks":  page.rows,
 		"count":   len(page.rows),

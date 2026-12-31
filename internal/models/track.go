@@ -305,3 +305,42 @@ func CollectRecentlyLiked(ctx context.Context, limit, offset int) ([]RecentlyLik
 
 	return tracks, total, nil
 }
+
+// CollectLikedGenreValues returns every distinct value of the genre column
+// in recently_liked, ordered by the newest liked track that has it.
+//
+// One value is the genre text of one track and can hold several genres,
+// e.g. "darkwave, post-punk, gothic rock". Splitting those into single
+// genres is done by the caller (handlers.splitGenres).
+//
+// GROUP BY makes Postgres send each distinct text once, a few hundred short
+// strings, instead of one per liked track (8000+).
+func CollectLikedGenreValues(ctx context.Context) ([]string, error) {
+	query := `
+		SELECT genre
+		FROM recently_liked
+		WHERE genre IS NOT NULL AND genre <> ''
+		GROUP BY genre
+		ORDER BY MAX(added_at) DESC, genre
+	`
+
+	rows, err := repository.Pool.Query(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("query liked genres: %w", err)
+	}
+	defer rows.Close()
+
+	values := make([]string, 0, 512)
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, fmt.Errorf("scan liked genre: %w", err)
+		}
+		values = append(values, value)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read liked genres: %w", err)
+	}
+
+	return values, nil
+}

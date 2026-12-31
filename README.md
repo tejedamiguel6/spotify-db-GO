@@ -193,6 +193,14 @@ Same paging as above, with the list under `data`.
 
 Both answers are cached in memory for 60 seconds and sent gzip-compressed to clients that accept it.
 
+#### Get Genres of Liked Tracks
+```http
+GET /genres?limit=200
+```
+Returns the distinct genres across all liked tracks, most recently liked first:
+`{"data": ["darkwave", "post-punk", ...], "count": 200, "total": 431, "limit": 200, "message": "..."}`.
+Default `limit` is 200, maximum 1000. Cached for 5 minutes.
+
 #### Get Current Playing Track
 ```http
 GET /now-listening-to
