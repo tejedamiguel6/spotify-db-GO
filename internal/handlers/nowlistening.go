@@ -121,8 +121,9 @@ func NowListeningToTrack(c *gin.Context) {
 
 	// The CORS middleware answers with a different Access-Control-Allow-Origin
 	// depending on who asks, so a cache must not hand one origin's copy to
-	// another.
-	c.Header("Vary", "Origin")
+	// another. Add (not Set): the gzip middleware has already put
+	// "Accept-Encoding" in Vary, and Set would erase it.
+	c.Writer.Header().Add("Vary", "Origin")
 
 	if err != nil {
 		// Details stay in the server log (fetchNowListening). Don't let

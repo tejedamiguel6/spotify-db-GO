@@ -346,37 +346,10 @@ func UpdateTrack(context *gin.Context) {
 	context.JSON(http.StatusOK, gin.H{"message": "track updated"})
 }
 
-func RecentlyPlayedTracks(context *gin.Context) {
-	recentPlayedTracks, err := models.GetAllRecentPlayedHistory(repository.Pool)
-	if err != nil {
-		fmt.Println("ERROR HERE IN HANDLERS:", err)
-		context.JSON(http.StatusInternalServerError, gin.H{
-			"error":   "Failed to fetch recently played tracks",
-			"details": err.Error(),
-		})
-		return
-	}
-	context.JSON(http.StatusOK, gin.H{
-		"tracks":  recentPlayedTracks,
-		"count":   len(recentPlayedTracks),
-		"message": "succescfully retrieved tracks",
-	})
-
-}
+// RecentlyPlayedTracks (GET /recently-played-tracks) and RecentlyLiked
+// (GET /recently-liked) live in recentlists.go.
 
 // NowListeningToTrack (GET /now-listening-to) lives in nowlistening.go.
-
-// function to get all of the recentlyLIked tracks endpoint
-
-func RecentlyLiked(context *gin.Context) {
-	data := models.CollectRecentlyLiked()
-
-	context.JSON(http.StatusOK, gin.H{
-		"data":    data,
-		"count":   len(data),
-		"message": "Successfully retrieved recently liked tracks",
-	})
-}
 
 // function to get all saved tracks
 func CollectSavedTracks() {

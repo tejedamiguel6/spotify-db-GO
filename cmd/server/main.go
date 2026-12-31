@@ -8,6 +8,7 @@ import (
 
 	"example.com/spotifydb/internal/handlers"
 	"example.com/spotifydb/internal/repository"
+	"github.com/gin-contrib/gzip"
 	"github.com/gin-gonic/gin"
 	"github.com/ulule/limiter/v3"
 	mgin "github.com/ulule/limiter/v3/drivers/middleware/gin"
@@ -28,6 +29,21 @@ func main() {
 	store := memory.NewStore()
 	rateLimiterMiddleware := mgin.NewMiddleware(limiter.New(store, rate))
 	router.Use(rateLimiterMiddleware)
+
+	// gzip: compress responses for clients that send "Accept-Encoding: gzip"
+	// (every browser, and Node's fetch on the website). The JSON these
+	// endpoints return repeats the same keys in every row, so it shrinks to
+	// roughly a seventh of its size, and AWS bills outbound data by the byte.
+	// Clients that don't ask for gzip get the plain response, as before.
+	//
+	// Three paths are left out:
+	//   - /events is a stream that must reach the client line by line; the
+	//     compressor would hold lines back until its buffer fills.
+	//   - /embedded/now is tiny and read by microcontrollers. There is
+	//     nothing to save, and its ETag/304 behaviour stays exactly as the
+	//     firmware expects.
+	//   - /health is 36 bytes; gzip would make it larger.
+	router.Use(gzip.Gzip(gzip.DefaultCompression, gzip.WithExcludedPaths([]string{"/events", "/embedded/now", "/health"})))
 
 	// API Key Authentication Middleware
 	router.Use(func(c *gin.Context) {

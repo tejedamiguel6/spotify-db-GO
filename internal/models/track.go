@@ -241,28 +241,27 @@ func BackfillDuration(accessToken string, rateLimiter *utils.RateLimiter) (int, 
 	return updated, nil
 }
 
-// CollectRecentlyLiked gets all recently liked tracks from the database
-func CollectRecentlyLiked() []RecentlyLikedTracks {
-	fmt.Println("🔍 CollectRecentlyLiked called")
-
-	ctx := context.Background()
-
-	// First, let's check if the table has any data using a fresh context
-	var count int
-	countQuery := "SELECT COUNT(*) FROM recently_liked"
-	err := repository.Pool.QueryRow(ctx, countQuery).Scan(&count)
-	if err != nil {
-		fmt.Printf("❌ Error counting rows: %v\n", err)
-		return []RecentlyLikedTracks{}
+// CollectRecentlyLiked returns one page of liked tracks, newest first, plus
+// the total number of rows in the table.
+//
+// It used to return the whole table (8000+ rows, about 5 MB of JSON) on
+// every call. LIMIT/OFFSET keeps the work small: with the index on
+// added_at DESC, Postgres reads only the rows it returns (plus the skipped
+// offset rows).
+//
+// "id DESC" is a tie-breaker. Without it, two tracks liked in the same
+// second could swap places between two requests, and a client paging with
+// offset would see one twice and miss the other.
+//
+// It also used to return an empty list when the query failed, which looked
+// the same as "no liked tracks". It now returns the error, so the handler
+// can answer 500 and never caches a failure as if it were data.
+func CollectRecentlyLiked(ctx context.Context, limit, offset int) ([]RecentlyLikedTracks, int, error) {
+	var total int
+	if err := repository.Pool.QueryRow(ctx, "SELECT COUNT(*) FROM recently_liked").Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count recently_liked: %w", err)
 	}
-	fmt.Printf("📊 Found %d rows in recently_liked table\n", count)
 
-	if count == 0 {
-		fmt.Println("📭 No tracks found in recently_liked table")
-		return []RecentlyLikedTracks{}
-	}
-
-	// Use a simple query without complex formatting to avoid prepared statement conflicts
 	query := `
 		SELECT id, spotify_song_id, track_name, track_popularity,
 			album_name, album_type, album_cover_url,
@@ -271,18 +270,19 @@ func CollectRecentlyLiked() []RecentlyLikedTracks {
 			album_total_tracks, album_cover_width, album_cover_height,
 			genre, added_at
 		FROM recently_liked
-		ORDER BY added_at DESC
+		ORDER BY added_at DESC, id DESC
+		LIMIT $1 OFFSET $2
 	`
 
-	rows, err := repository.Pool.Query(ctx, query)
+	rows, err := repository.Pool.Query(ctx, query, limit, offset)
 	if err != nil {
-		fmt.Printf("❌ Error executing CollectRecentlyLiked query: %v\n", err)
-		return []RecentlyLikedTracks{}
+		return nil, 0, fmt.Errorf("query recently_liked: %w", err)
 	}
 	defer rows.Close()
 
-	var tracks []RecentlyLikedTracks
-	rowCount := 0
+	// make(…, 0, …) instead of "var tracks []…": an empty page then becomes
+	// [] in the JSON, not null.
+	tracks := make([]RecentlyLikedTracks, 0, limit)
 	for rows.Next() {
 		var track RecentlyLikedTracks
 		err := rows.Scan(
@@ -294,22 +294,14 @@ func CollectRecentlyLiked() []RecentlyLikedTracks {
 			&track.Genre, &track.AddedAt,
 		)
 		if err != nil {
-			fmt.Printf("❌ Error scanning row %d: %v\n", rowCount+1, err)
+			fmt.Printf("❌ Error scanning recently_liked row: %v\n", err)
 			continue
 		}
 		tracks = append(tracks, track)
-		rowCount++
-
-		// Log first track for debugging
-		if rowCount == 1 {
-			fmt.Printf("📀 First track: %s by %v (Genre: %v)\n", track.TrackName, track.ArtistName, track.Genre)
-		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("read recently_liked rows: %w", err)
 	}
 
-	if err = rows.Err(); err != nil {
-		fmt.Printf("❌ Error iterating rows: %v\n", err)
-	}
-
-	fmt.Printf("✅ Returning %d tracks from CollectRecentlyLiked\n", len(tracks))
-	return tracks
+	return tracks, total, nil
 }
